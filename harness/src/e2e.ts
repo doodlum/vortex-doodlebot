@@ -40,6 +40,8 @@ export interface E2eOptions {
   purge?: boolean;
   /** Installation/deployment validation on a fixture that is not a playable game. */
   skipLaunch?: boolean;
+  /** `--keep-downloads`: the root the fresh profile keeps its archives in (keptDownloads.ts). */
+  keepDownloads?: string | undefined;
   onProgress?: (message: string) => void;
 }
 
@@ -79,6 +81,7 @@ export async function runE2e(config: HarnessConfig, options: E2eOptions): Promis
     await step("start Vortex", async () => {
       const result = await bootstrap(config, {
         fresh: options.fresh !== false,
+        ...(options.keepDownloads === undefined ? {} : { keepDownloads: options.keepDownloads }),
         onProgress: (m: string) => report(`    ${m}`),
       });
       mcp = result.instance.mcp;

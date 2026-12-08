@@ -167,10 +167,33 @@ Use `--older-than <days>` for another age, and `--dry-run` to list only. `clean`
 registered game copy, the Nexus login, a backup waiting to be restored, or the cache or checkout
 of the test Vortex while it runs.
 
+`clean` also lists the downloads kept by `--keep-downloads` (below) with their size. It deletes
+them only when you add `--downloads` as well as `--yes`, and not while the test Vortex runs.
+
 ```powershell
 doodlebot clean --older-than 14
 doodlebot clean --older-than 14 --yes
 ```
+
+## Keep downloads across fresh starts
+
+A fresh start (`doodlebot up --fresh`) begins with no downloads, so a large collection
+downloads again every time. When you are working on collections and the downloading itself is
+not what you are testing, start with `--keep-downloads`:
+
+```powershell
+doodlebot up --fresh --keep-downloads
+```
+
+The test Vortex then downloads the game's archives into `downloads\<gameId>` in your game-copy
+folder (for example `C:\DoodlebotCopies\downloads\fallout4`), which a fresh start leaves in
+place. Each time doodlebot stops the test Vortex it saves what Vortex knows of each archive,
+and after the next start it gives that back, so a collection finds its archives and downloads
+only what is missing. To use another folder, write `--keep-downloads=<folder>`.
+
+It is off unless you ask for it, so a test of downloading starts empty. A fresh start without
+the flag starts with no downloads again. If the test Vortex crashes, archives that finished
+since doodlebot last stopped it are not recognised next time and download again.
 
 ## What's next
 

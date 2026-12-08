@@ -1,7 +1,8 @@
 /**
  * `~/.doodlebot/content.json`: what the kit created and may write to. Game copies (the only real
  * game folders a launch may manage), the folder new copies go to, official releases extracted by
- * `release get`, pending user-folder restores, and Nexus collections the kit installed.
+ * `release get`, pending user-folder restores, Nexus collections the kit installed, and the
+ * folders `up --keep-downloads` keeps archives in.
  *
  * One small file per user, shared by every workspace. It is rewritten through a temporary file and
  * a rename, so a reader never sees half of it.
@@ -60,6 +61,8 @@ const contentSchema = z.object({
   releases: z.array(releaseSchema).default([]),
   pendingRestores: z.array(pendingRestoreSchema).default([]),
   collections: z.array(collectionSchema).default([]),
+  /** Roots `up --keep-downloads` kept archives in (keptDownloads.ts); `clean` lists them. */
+  downloadFolders: z.array(z.string()).default([]),
 });
 
 export type GameCopy = z.infer<typeof gameCopySchema>;

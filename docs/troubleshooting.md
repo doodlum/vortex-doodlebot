@@ -148,6 +148,15 @@ accepts needs a new login.
 Browser login, captcha, a missing entitlement or an unavailable service is an external blocker,
 not a Vortex bug. The agent reports it with the step that failed.
 
+## A collection downloads everything again after a fresh start
+
+A fresh start begins with no downloads. If downloading is not what you are testing, start with
+`doodlebot up --fresh --keep-downloads`: the archives stay in your game-copy folder and the
+next fresh start recognises them (see
+[Keep downloads across fresh starts](guides/games-and-baselines.md#keep-downloads-across-fresh-starts)).
+If `up --keep-downloads` says the working profile has its own downloads and asks you to add
+`--fresh`, that profile was started without the flag; a fresh start begins one that keeps them.
+
 ## A mod installs but does not deploy
 
 Installing stages files; it does not put them in the game folder. The mod must be enabled and

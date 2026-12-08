@@ -29,6 +29,7 @@ import { bethesdaSandboxPaths } from "./bethesdaSandbox";
 import type { HarnessConfig } from "./config";
 import { requireOAuth } from "./auth";
 import { authCacheFile, launchVortex, stopStaleInstance } from "./instance";
+import { linkKeptDownloads, profileDownloadsDir } from "./keptDownloads";
 import { ensureGameManaged, waitForGameStartup } from "./gameSetup";
 import { USER_STATE_DIR } from "./paths";
 import { INSTANCE_RECORD, readInstanceRecord, writeInstanceRecord } from "./runningVortex";
@@ -162,7 +163,7 @@ describe("one harness Vortex per machine", () => {
     // The same cache spelled differently still counts as the same.
     writeInstanceRecord(liveRecord(`${config.cacheDir}${path.sep}`));
     const result = await bootstrap(config, { fresh: true });
-    expect(stopStaleInstance).toHaveBeenCalledWith(config);
+    expect(stopStaleInstance).toHaveBeenCalledWith(config, expect.any(Function));
     expect(launchVortex).toHaveBeenCalled();
     await result.instance.stop();
   });
@@ -247,7 +248,7 @@ describe("one harness Vortex per machine", () => {
       keepUserFolders: true,
       onProgress: (m) => progress.push(m),
     });
-    expect(stopStaleInstance).toHaveBeenCalledWith(config);
+    expect(stopStaleInstance).toHaveBeenCalledWith(config, expect.any(Function));
     expect(settlePendingRestores).not.toHaveBeenCalled();
     expect(protectUserFolders).not.toHaveBeenCalled();
     expect(pendingRestoreOf).toHaveBeenCalledWith("fallout4");
@@ -744,8 +745,20 @@ describe("captureLogin", () => {
     fs.mkdirSync(path.join(liveDir(config), "userData"));
     writeInstanceRecord(liveRecord(`${config.cacheDir}${path.sep}`));
     await captureLogin(config);
-    expect(stopStaleInstance).toHaveBeenCalledWith(config);
+    expect(stopStaleInstance).toHaveBeenCalledWith(config, expect.any(Function));
     expect(readMarker(loginDir(config))?.loginCaptured).toBe(true);
+  });
+
+  it("leaves kept downloads out of the baseline it captures", async () => {
+    const config = fakeConfig();
+    fs.mkdirSync(path.join(liveDir(config), "userData"));
+    const kept = path.join(config.cacheDir, "..", "kept-downloads");
+    const { folder } = linkKeptDownloads(liveDir(config), "fallout4", kept);
+    fs.writeFileSync(path.join(folder, "big.7z"), "archive");
+    writeInstanceRecord(liveRecord(`${config.cacheDir}${path.sep}`));
+    const snapshot = await captureLogin(config);
+    expect(fs.existsSync(profileDownloadsDir(snapshot, "fallout4"))).toBe(false);
+    expect(fs.existsSync(path.join(folder, "big.7z"))).toBe(true);
   });
 
   it("preserves the previous login when clean shutdown fails", async () => {
