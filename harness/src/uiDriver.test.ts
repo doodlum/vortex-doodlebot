@@ -15,6 +15,8 @@ import {
   buttonsAre,
   dialogPolicies,
   snapshotIsDialog,
+  INCOMPLETE_REVIEW_POLICY,
+  TOOL_NOT_FOUND_POLICY,
   type Snapshot,
   type SnapshotNode,
 } from "./uiDriver";
@@ -182,6 +184,13 @@ describe("advanceFomod", () => {
   });
 });
 
+const INCOMPLETE_REVIEW =
+  "Collection installation incompleteIncompleteRevision 287A StoryWealthBY Example" +
+  "Fallout 4A StoryWealth6 mod could not be installed";
+const TOOL_NOT_FOUND =
+  "Tool not foundThe collection you just installed set up tools to be run from the dashboard, " +
+  "however not all were found locally.";
+
 const PURGE_PROMPT =
   "Purge files from different instance?IMPORTANT: This game was modded by another instance";
 
@@ -225,6 +234,43 @@ describe("dialogPolicies", () => {
       if (policy.match.test(purgePrompt)) continue;
       expect(opted[i]).toBe(policy);
     }
+  });
+
+  it("closes an incomplete collection review and continues past missing tools, in every policy list", () => {
+    for (const policies of [
+      DEFAULT_DIALOG_POLICIES,
+      dialogPolicies({ allowForeignPurge: true }),
+      dialogPolicies({ optionalMods: "install" }),
+    ]) {
+      // The reported text, as a real run recorded it (title and body joined without a space).
+      expect(answerTo(INCOMPLETE_REVIEW, policies)).toBe("/^close$/i");
+      expect(answerTo(TOOL_NOT_FOUND, policies)).toBe("/^continue$/i");
+    }
+  });
+
+  it("tells the incomplete review from the complete one, and the tool notice by its body", () => {
+    expect(INCOMPLETE_REVIEW_POLICY.match.test("Collection installation complete")).toBe(false);
+    expect(answerTo("Collection installation complete")).toBe("/^(no thanks|done)$/i");
+    expect(
+      INCOMPLETE_REVIEW_POLICY.match.test("A mod named Collection installation incomplete"),
+    ).toBe(false);
+    expect(TOOL_NOT_FOUND_POLICY.match.test("Tool not foundSomething else entirely")).toBe(false);
+  });
+
+  it("replaces a mod that is already installed, and leaves the variant naming dialog alone", () => {
+    // The text a real run recorded (title and body joined without a space).
+    const alreadyInstalled =
+      'Install options"Rivets And Rage - BA2" is already installed on your system.' +
+      "Would you like to:Replace the existing modThis will replace the existing mod on all " +
+      "your profiles.Install as variant of the existing mod";
+    const asDependency =
+      'Install options"Rivets And Rage - BA2" is already installed on your system and is ' +
+      "trying to be reinstalled as a dependency by another mod or collection.Would you like to:";
+    for (const policies of [DEFAULT_DIALOG_POLICIES, dialogPolicies({ optionalMods: "skip" })]) {
+      expect(answerTo(alreadyInstalled, policies)).toBe("/^continue$/i");
+      expect(answerTo(asDependency, policies)).toBe("/^continue$/i");
+    }
+    expect(answerTo("Install options - Name mod variantEnter a variant name")).toBeUndefined();
   });
 
   it("still refuses to abandon an install in progress", () => {
@@ -605,5 +651,106 @@ describe("snapshotIsDialog", () => {
     const tree = [node("External Changes"), node("Confirm changes")];
     expect(snapshotIsDialog(snap(undefined, tree), "External ChangesConfirm")).toBe(true);
     expect(snapshotIsDialog(snap(undefined, tree), "Confirm changesExternal")).toBe(false);
+  });
+});
+
+/**
+ * The two dialogs a collection with failed members and missing tools leaves stacked: the
+ * incomplete review (View failed mods, Close) and Vortex's "Tool not found" notice above it
+ * (Continue), as `deploy` met them after the install.
+ */
+function stackedMcp(closeDisabled = false): {
+  mcp: VortexMcpClient;
+  clicked: string[];
+} {
+  const dialogs = [
+    {
+      text: INCOMPLETE_REVIEW,
+      tree: [
+        { ref: "view", role: "button", name: "View failed mods", disabled: closeDisabled },
+        { ref: "close", role: "button", name: "Close", disabled: closeDisabled },
+      ],
+    },
+    { text: TOOL_NOT_FOUND, tree: [{ ref: "continue", role: "button", name: "Continue" }] },
+  ];
+  const clicked: string[] = [];
+  const open = () => dialogs.filter((d) => !d.tree.some((button) => clicked.includes(button.ref)));
+  const mcp = {
+    call: (name: string, args: Record<string, unknown> = {}) => {
+      if (name === "ui_active_dialogs") return Promise.resolve(open().map((d) => d.text));
+      if (name === "list_dialogs")
+        return Promise.resolve(
+          open().some((d) => d.text === TOOL_NOT_FOUND)
+            ? [
+                {
+                  id: "1",
+                  title: "Tool not found",
+                  message: "FO4Edit\nBodySlide\nFallout 4 Script Extender",
+                  actions: ["Continue"],
+                },
+              ]
+            : [],
+        );
+      if (name === "ui_snapshot") {
+        const index = Number(args["index"] ?? 0);
+        const dialog = args["selector"] === '[role="dialog"]' ? open()[index] : undefined;
+        if (dialog === undefined)
+          return Promise.reject(
+            new Error(`No element matches selector ${String(args["selector"])}`),
+          );
+        return Promise.resolve({
+          ...snapshotOf(dialog.tree as SnapshotNode[]),
+          rootText: dialog.text,
+        } satisfies Snapshot);
+      }
+      if (name === "ui_click") {
+        const ref = String(args["ref"]);
+        clicked.push(ref);
+        const button = dialogs.flatMap((d) => d.tree).find((b) => b.ref === ref);
+        return Promise.resolve({ name: button?.name, role: "button" });
+      }
+      throw new Error(`unexpected tool call: ${name}`);
+    },
+  } as unknown as VortexMcpClient;
+  return { mcp, clicked };
+}
+
+describe("a failed collection's dialogs, met by deploy", () => {
+  it("closes the review and continues past the tool notice, recording the missing tools", async () => {
+    const { mcp, clicked } = stackedMcp();
+    const controller = new AbortController();
+    const answering = autoAnswerDialogs(mcp, {
+      policies: dialogPolicies(),
+      signal: controller.signal,
+      pollMs: 1,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    controller.abort();
+    const answered = await answering;
+
+    expect(clicked.toSorted()).toEqual(["close", "continue"]);
+    expect(answered.map((a) => a.clicked).toSorted()).toEqual(["Close", "Continue"]);
+    expect(answered.find((a) => a.clicked === "Continue")?.detail).toBe(
+      "missing tools: FO4Edit, BodySlide, Fallout 4 Script Extender",
+    );
+    expect(answered.find((a) => a.clicked === "Close")?.detail).toBeUndefined();
+  });
+
+  it("waits while Vortex finalizes, never choosing View failed mods instead", async () => {
+    const { mcp, clicked } = stackedMcp(true);
+    const stuck: string[] = [];
+    const controller = new AbortController();
+    const answering = autoAnswerDialogs(mcp, {
+      policies: dialogPolicies(),
+      signal: controller.signal,
+      pollMs: 1,
+      onUnanswerable: (_dialog, wanted) => stuck.push(wanted),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    controller.abort();
+    await answering;
+
+    expect(clicked).toEqual(["continue"]);
+    expect(stuck).toEqual(["/^close$/i"]);
   });
 });

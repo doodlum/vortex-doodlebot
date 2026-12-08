@@ -18,12 +18,15 @@ import { requireOAuth } from "./auth";
 import { nexusCollectionDomain, vortexCollectionGameId } from "./collectionIdentity";
 import {
   collectionTerminalFailure,
+  INCOMPLETE_REVIEW_FAILURE,
   type CollectionInstallObservation,
 } from "./collectionTerminalFailure";
 import {
   autoAdvanceFomods,
   autoAnswerDialogs,
   dialogPolicies,
+  INCOMPLETE_REVIEW_POLICY,
+  TOOL_NOT_FOUND_POLICY,
   snapshot,
   snapshotIfPresent,
   openDialogs,
@@ -388,6 +391,11 @@ export async function installCollection(
           signal: controller.signal,
           pollMs: 1_500,
           canAnswer: async (dialog) => {
+            // The completion poll fails on this dialog being open, so only the coordinator
+            // closes it, after recording the failure (closeIncompleteReview).
+            if (INCOMPLETE_REVIEW_POLICY.match.test(dialog)) return false;
+            // Acknowledging missing tools hides no failure, so it is answered even after one.
+            if (TOOL_NOT_FOUND_POLICY.match.test(dialog)) return true;
             if (
               options.warningsAsErrors === true &&
               (await collectionErrors(mcp, previousErrors)).length > 0
@@ -455,7 +463,10 @@ export async function installCollection(
                   policy.button = /^done$/i;
             }
             answeredDialogs.push(a);
-            report(`answered [${a.clicked}] ${a.dialog.slice(0, 55)}`);
+            report(
+              `answered [${a.clicked}] ${a.dialog.slice(0, 55)}` +
+                (a.detail === undefined ? "" : ` (${a.detail})`),
+            );
           },
           onUnanswerable: (d, wanted) =>
             report(`STUCK: no button matching ${wanted} in "${d.slice(0, 60)}"`),
@@ -563,7 +574,18 @@ export async function installCollection(
       { required: expected, optional: optionalCount },
       observeWarning,
       leaveOptionals,
-    );
+    ).catch(async (error: unknown) => {
+      // The failure is recorded; only now is the review it was read from closed.
+      if (
+        options.autoAnswer !== false &&
+        error instanceof CollectionError &&
+        error.message.startsWith(INCOMPLETE_REVIEW_FAILURE)
+      ) {
+        const closed = await closeIncompleteReview(mcp, report);
+        if (closed !== undefined) answeredDialogs.push(closed);
+      }
+      throw error;
+    });
     if (leaveOptionals)
       report(
         `Vortex ignored ${status.optionalIgnored}/${status.optional} optional members; ${status.optionalSatisfied} installed`,
@@ -630,6 +652,47 @@ export async function installCollection(
     await advancing;
     if (!operationFailed) assertAutomationHealthy();
   }
+}
+
+/**
+ * Close the "Collection installation incomplete" review after `collection` has recorded the
+ * failure, so the next command does not meet it. Its buttons stay disabled while Vortex
+ * finalizes (deploys and applies rules), so this waits for Close up to `timeoutMs`. It never
+ * throws: the install already failed, and that error is the one to report.
+ */
+export async function closeIncompleteReview(
+  mcp: VortexMcpClient,
+  report: (message: string) => void,
+  timeoutMs = 5 * 60_000,
+): Promise<AnsweredDialog | undefined> {
+  const policy = INCOMPLETE_REVIEW_POLICY;
+  const deadline = Date.now() + timeoutMs;
+  let review: string | undefined;
+  try {
+    for (;;) {
+      review = (await openDialogs(mcp)).find((dialog) => policy.match.test(dialog));
+      if (review === undefined) return undefined;
+      const clicked = await clickInsideDialog(mcp, review, policy.button, { required: false });
+      if (clicked !== undefined) {
+        const answered = { dialog: review.slice(0, 160), clicked, because: policy.because };
+        report(`answered [${clicked}] ${answered.dialog.slice(0, 55)}`);
+        return answered;
+      }
+      if (Date.now() >= deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+  } catch (error) {
+    report(
+      `STUCK: could not close "${(review ?? "").slice(0, 60)}": ` +
+        (error instanceof Error ? error.message : String(error)),
+    );
+    return undefined;
+  }
+  report(
+    `STUCK: no enabled button matching ${String(policy.button)} in "${(review ?? "").slice(0, 60)}" ` +
+      `after ${String(Math.round(timeoutMs / 1000))} seconds`,
+  );
+  return undefined;
 }
 
 /** Use the same durable rule action as Vortex's optional-member selection UI. */

@@ -251,6 +251,11 @@ export interface DialogPolicy {
    * without `buttons`, so it never takes a dialog another policy answers.
    */
   buttons?: RegExp[];
+  /**
+   * What the answered record should keep that the dialog's text cuts off, read before the
+   * click. Best effort: a failure to read it never stops the answer.
+   */
+  detail?: (mcp: VortexMcpClient) => Promise<string | undefined>;
 }
 
 /** Whether `names` are exactly the buttons `wanted` describes, each present, nothing else. */
@@ -345,12 +350,60 @@ export function dialogPolicies(
     : [...policies, optionalInstructionsPolicy(options.optionalMods)];
 }
 
+/**
+ * Vortex's collection review when required members failed (InstallFinishedDialog): its only
+ * buttons are View failed mods and Close, both ending the review the same way. Close leaves
+ * the UI where it was. The dialog is also how `collection` tells the install failed
+ * (`collectionTerminalFailure`), so `collection`'s watcher never answers it; the coordinator
+ * closes it only after the incomplete error is recorded (`closeIncompleteReview`). Every other
+ * watcher, `deploy`'s included, closes it whenever it is open.
+ */
+export const INCOMPLETE_REVIEW_POLICY: DialogPolicy = {
+  match: /^\s*collection installation incomplete/i,
+  button: /^close$/i,
+  because:
+    "required members failed to install; Close ends Vortex's review without retrying them, " +
+    "and the failure stays reported",
+};
+
+/**
+ * The tool names Vortex lists in "Tool not found", from its dialog state (`list_dialogs`):
+ * the visible text is cut at 400 characters, so the list after the paragraph is lost there.
+ */
+async function missingToolNames(mcp: VortexMcpClient): Promise<string | undefined> {
+  const dialogs = await mcp.call<Array<{ title?: string; message?: string }>>("list_dialogs");
+  const names = (dialogs ?? [])
+    .find((dialog) => dialog.title === "Tool not found")
+    ?.message?.split("\n")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+  return names === undefined || names.length === 0
+    ? undefined
+    : `missing tools: ${names.join(", ")}`;
+}
+
+/**
+ * Vortex's notice after a collection set up dashboard tools whose executables are not on this
+ * machine (collections' tools.ts). Its only button is Continue, and answering hides nothing,
+ * so `collection` answers it even after a member failed. The tool names are recorded.
+ */
+export const TOOL_NOT_FOUND_POLICY: DialogPolicy = {
+  match: /^\s*tool not found\s*the collection you just installed set up tools/i,
+  button: /^continue$/i,
+  because:
+    "the collection set up tools whose executables are not on this machine; Continue is the " +
+    "dialog's only button and only acknowledges it",
+  detail: missingToolNames,
+};
+
 export const DEFAULT_DIALOG_POLICIES: DialogPolicy[] = [
   {
     match: /collection installation complete/i,
     button: /^(no thanks|done)$/i,
     because: "required members are complete; optional members are outside this run",
   },
+  INCOMPLETE_REVIEW_POLICY,
+  TOOL_NOT_FOUND_POLICY,
   {
     // Must come first: clicking the wrong button here throws away an install
     // that is halfway done, and Vortex raises it whenever anything looks like a
@@ -366,6 +419,17 @@ export const DEFAULT_DIALOG_POLICIES: DialogPolicy[] = [
     because:
       "the collection targets a different game build; mods may misbehave, but stopping here " +
       "would make every collection untestable on an updated game",
+  },
+  {
+    // InstallManager's "Install options": an archive of a mod already installed, typically a
+    // member two collections share. "Replace the existing mod" is the preselected choice (and
+    // marked recommended when a collection pulls it in), so Continue takes it. The variant
+    // choice opens a naming dialog of its own and leaves two copies the run never asked for.
+    match: /^\s*install options\s*".*" is already installed on your system/i,
+    button: /^continue$/i,
+    because:
+      "the mod is already installed, usually as a member of another collection; Continue " +
+      "takes Vortex's preselected Replace, the same mod at the version this collection wants",
   },
   {
     match: /game not discovered|hasn't been automatically discovered/i,
@@ -408,6 +472,8 @@ export interface AnsweredDialog {
   dialog: string;
   clicked: string;
   because: string;
+  /** What the policy's `detail` read from the dialog before the click. */
+  detail?: string;
 }
 
 /**
@@ -507,6 +573,8 @@ export function autoAnswerDialogs(
         }
 
         if (options.canAnswer && !(await options.canAnswer(text))) continue;
+        const detail =
+          policy.detail === undefined ? undefined : await policy.detail(mcp).catch(() => undefined);
         const clicked = await clickInsideDialog(mcp, text, policy.button, { required: false });
         if (clicked === undefined) {
           if (!warned.has(text)) {
@@ -520,6 +588,7 @@ export function autoAnswerDialogs(
           dialog: text.slice(0, 160),
           clicked,
           because: policy.because,
+          ...(detail === undefined ? {} : { detail }),
         };
         answered.push(record);
         options.onAnswer?.(record);
