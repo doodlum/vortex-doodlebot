@@ -8,6 +8,9 @@
  * - under `harness/.cache`, baseline snapshots and nested caches not used for that long;
  * - releases in `~/.doodlebot/releases` that `content.json` no longer names.
  *
+ * It always lists the archives `up --keep-downloads` kept (keptDownloads.ts), and deletes them
+ * only with `--downloads` as well.
+ *
  * It never touches a registered game copy, any `oauth-*.json` or `login-*` folder, a pending
  * restore's backup, the cache of the running harness Vortex, or a Vortex clone: not the old
  * workspace clone, and no folder holding a `.git` entry.
@@ -19,6 +22,7 @@ import { readMarker } from "./bootstrap";
 import { readContent } from "./content";
 import { ConfigError } from "./errors";
 import { folderBytes, walkFiles } from "./fsWalk";
+import { keptDownloadFolders } from "./keptDownloads";
 import {
   CONTENT_FILE,
   DEFAULT_ARTIFACT_DIR,
@@ -41,7 +45,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface CleanItem {
   /** What is deleted: a folder or a file. */
   path: string;
-  kind: "evidence" | "cache" | "release";
+  kind: "evidence" | "cache" | "release" | "downloads";
   bytes: number;
   reason: string;
   /** For evidence: the files deleted inside a kept folder (reports and small files stay). */
@@ -244,6 +248,20 @@ function releaseItems(deps: CleanDeps, guards: { paths: string[]; why: string }[
     }));
 }
 
+/**
+ * The archives `up --keep-downloads` kept, one item per game folder with its index. Listed by
+ * every `clean`, deleted only with `--downloads`: they cost hours to download again.
+ */
+export function keptDownloadItems(deps: CleanDeps = {}): CleanItem[] {
+  return keptDownloadFolders(deps.contentFile ?? CONTENT_FILE).map((kept) => ({
+    path: kept.folder,
+    kind: "downloads" as const,
+    bytes: folderBytes(kept.folder) ?? 0,
+    reason: `${kept.gameId} archives kept by up --keep-downloads`,
+    files: [kept.folder, ...(fs.existsSync(kept.index) ? [kept.index] : [])],
+  }));
+}
+
 /** What `clean` would delete. */
 export function planClean(olderThanDays: number, deps: CleanDeps = {}): CleanItem[] {
   if (!Number.isFinite(olderThanDays) || olderThanDays < 0)
@@ -293,24 +311,52 @@ export function formatClean(items: CleanItem[], olderThanDays: number): string {
  * `doodlebot clean [--older-than <days>] [--dry-run] [--yes]`: lists, and deletes only with
  * `--yes` (the skill asks the person first). `--dry-run` lists even with `--yes`.
  */
+export function formatKeptDownloads(items: CleanItem[], deleting: boolean): string | undefined {
+  if (items.length === 0) return undefined;
+  const total = items.reduce((sum, item) => sum + item.bytes, 0);
+  return [
+    deleting
+      ? `Kept downloads to delete (${gb(total)}; --downloads):`
+      : `Kept downloads (${gb(total)}; deleted only with --downloads --yes):`,
+    ...items.map((item) => `  ${gb(item.bytes).padStart(8)}  ${item.path}`),
+  ].join("\n");
+}
+
+/**
+ * `doodlebot clean [--older-than <days>] [--dry-run] [--yes] [--downloads]`: lists, and deletes
+ * only with `--yes` (the skill asks the person first). `--dry-run` lists even with `--yes`. The
+ * kept downloads are always listed and join the deletion only with `--downloads`.
+ */
 export function cleanCommand(
   flags: Record<string, string | boolean>,
   deps: CleanDeps = {},
 ): { text: string; code: number } {
   const days = typeof flags["older-than"] === "string" ? Number(flags["older-than"]) : 30;
+  const withDownloads = flags.downloads === true;
   const items = planClean(days, deps);
-  const listing = formatClean(items, days);
-  if (items.length === 0 || flags["dry-run"] === true || flags.yes !== true)
+  const kept = keptDownloadItems(deps);
+  const doomed = withDownloads ? [...items, ...kept] : items;
+  const listing = [formatClean(items, days), formatKeptDownloads(kept, withDownloads)]
+    .filter((part) => part !== undefined)
+    .join("\n");
+  if (doomed.length === 0 || flags["dry-run"] === true || flags.yes !== true)
     return {
       text:
-        items.length === 0 || flags["dry-run"] === true
+        doomed.length === 0 || flags["dry-run"] === true
           ? listing
           : `${listing}\nNothing was deleted. Run again with --yes to delete these.`,
       code: 0,
     };
-  applyClean(items, deps);
+  if (withDownloads && kept.length > 0) {
+    const running = (deps.running ?? runningVortex)();
+    if (running !== undefined)
+      throw new ConfigError(
+        `A harness Vortex is running (pid ${String(running.pid)}) and may be using the kept downloads; run \`doodlebot down\` before clean --downloads.`,
+      );
+  }
+  applyClean(doomed, deps);
   return {
-    text: `${listing}\nDeleted ${String(items.length)} item(s).`,
+    text: `${listing}\nDeleted ${String(doomed.length)} item(s).`,
     code: 0,
   };
 }

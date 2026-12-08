@@ -601,6 +601,23 @@ doodlebot game folder [<dir>]                  # store the copy folder (asked on
   prints the listing. When the restore after that clean stop leaves files for the owner, the
   refusal starts `Stopped the running harness Vortex and did not start a new one:`, since nothing
   runs any more. A launch that fails after the backup restores once nothing of it runs.
+- **`up --keep-downloads[=<dir>]`** (also `e2e`) keeps the game's downloaded archives across
+  `--fresh`, for collection work that has nothing to do with downloading: a 127 GB collection
+  otherwise downloads again on every fresh profile. Before Vortex starts, the profile's
+  `userData/downloads/<gameId>` becomes a junction to `<dir>/<gameId>` (default `<dir>`: the
+  game-copy folder's `downloads`, e.g. `C:\DoodlebotCopies\downloads`; recorded in
+  `content.json` as `downloadFolders`). `--fresh` removes the junction, never its target.
+  Vortex registers an archive it finds there without its MD5 or Nexus ids, and a collection
+  matches downloads by those, so every harness stop (`down`, and `up` stopping its own cache's
+  Vortex) first writes what Vortex knows of each finished download to
+  `<dir>/<gameId>.index.json` (beside the folder: Vortex deletes non-archive files inside it),
+  and the next start waits for Vortex to register the archives and dispatches `setDownloadHash`
+  and `mergeDownloadModInfo` for each (`keptDownloads.ts`). A crash loses the metadata of what
+  downloaded since the last stop; those archives stay unknown to collections. Opt-in: a
+  download test, and QA from a fresh profile, run without it and start empty. The flag is
+  decided when the profile is seeded: a warm profile keeps its junction, a profile that already
+  downloaded into its own folder is refused (`Add --fresh`), and `--fresh` without the flag
+  starts unlinked. `save-login` copies the profile without the junction.
 - **`up --keep-user-folders`** restarts this cache's running Vortex (refused when none runs)
   without restoring the user folders in between: the next start sees `plugins.txt`, `loadorder.txt`
   and the INIs as the last run, and the game launched from it, left them. It is how a "happens on
@@ -758,6 +775,10 @@ files). Game copies, VM disks, packages and downloads belong in the cache or the
 It never deletes a registered game copy, any `oauth-*.json` or `login-*`, a pending restore's
 backup, or the running instance's cache (from the instance record), and rechecks each path
 before deleting it.
+
+It always lists the archives `up --keep-downloads` kept, each `<root>/<gameId>` of
+`content.json`'s `downloadFolders` with its size, whatever their age, and deletes them (with
+their index) only with `--downloads --yes`, refused while a harness Vortex runs.
 
 ## Drive from any agent or shell
 

@@ -119,6 +119,8 @@ to one command:
 | `--new`                       | `game copy`               | Make another copy even when one of the same version exists                                                                                 |
 | `--older-than <days>`         | `clean`                   | What counts as old; default 30 days                                                                                                        |
 | `--dry-run`, `--yes`          | `clean`                   | List only; delete what is listed (without `--yes` it only lists)                                                                           |
+| `--downloads`                 | `clean`                   | Also delete the archives `--keep-downloads` kept (with `--yes`)                                                                            |
+| `--keep-downloads[=<dir>]`    | `up`, `e2e`               | Keep the game's downloads across `--fresh`, in `<dir>\<gameId>` (default: the game-copy folder's `downloads`)                              |
 | `--touching <paths...>`       | `qa list`                 | Vortex files a change touches, relative to the Vortex root                                                                                 |
 | `--allow-logout`              | `qa list`                 | Also select entries that log out of the account (only after you agree)                                                                     |
 | `--need <need>`               | `inventory`               | The content chosen for these needs (repeatable), instead of every item                                                                     |

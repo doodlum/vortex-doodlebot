@@ -40,6 +40,7 @@ import { VortexMcpClient } from "./mcpClient";
 import { requireOAuth } from "./auth";
 import { ensureFallout4Inis, isBethesdaSandbox } from "./bethesdaSandbox";
 import { findGameCopy } from "./content";
+import { linkKeptDownloads, restoreKeptDownloads } from "./keptDownloads";
 import { removeCopyDeployments, resetDisposableGameData } from "./sandbox";
 import { describeMigration, migrateDefaultLogin, usesSharedLogin } from "./login";
 import { normalizedPath } from "./paths";
@@ -154,7 +155,9 @@ export function readMarker(dir: string): SnapshotMarker | undefined {
 function copyProfile(source: string, destination: string): void {
   fs.cpSync(source, destination, {
     recursive: true,
-    filter: (file) => path.basename(file) !== MARKER_FILE,
+    // A kept download folder is a junction (keptDownloads.ts): cpSync would copy every archive it
+    // points to into the baseline, and the baseline must not keep downloads anyway.
+    filter: (file) => path.basename(file) !== MARKER_FILE && !fs.lstatSync(file).isSymbolicLink(),
   });
 }
 
@@ -223,6 +226,12 @@ export interface BootstrapOptions {
    * The first launch's backup stays the pending restore, and `down` restores to it.
    */
   keepUserFolders?: boolean;
+  /**
+   * `--keep-downloads`: the root whose `<gameId>` folder the working profile downloads into, so
+   * archives outlive `--fresh` (keptDownloads.ts). A warm profile keeps whatever it was started
+   * with; a profile seeded without it is clean.
+   */
+  keepDownloads?: string;
 }
 
 export interface BootstrapResult {
@@ -293,7 +302,7 @@ export async function bootstrap(
   // An instance left over from an earlier run holds both the MCP port and the
   // working directory; every later step would fail on that rather than on
   // anything to do with what was asked for.
-  const stopped = await stopStaleInstance(config);
+  const stopped = await stopStaleInstance(config, report);
   if (stopped) report("stopped a Vortex instance left over from an earlier run");
   // The leftover's user folders: restored after the clean stop just confirmed; after an unclean
   // end (no live leftover) nothing is restored and the launch refuses with the changed files.
@@ -457,6 +466,12 @@ async function launchProfile(
   // before Vortex starts.
   prepareUserDataDir(live, config.target.appName);
   installMcpExtension(live);
+  if (options.keepDownloads !== undefined && options.skipGame !== true) {
+    const kept = linkKeptDownloads(live, config.gameId, options.keepDownloads);
+    report(
+      `kept downloads: ${config.gameId} downloads go to ${kept.folder}${kept.created ? "" : " (already linked)"}`,
+    );
+  }
 
   report(`launching Vortex (${tier})`);
   const instance = await launchVortex({
@@ -486,6 +501,10 @@ async function launchProfile(
       ? "skipped game setup (--no-game)"
       : `active game: ${game.gameId} (${game.gamePath})`,
   );
+  // Whether or not this launch asked for it: a warm profile started with --keep-downloads keeps
+  // its junction, and its archives need their metadata back after any reseed.
+  if (options.skipGame !== true)
+    await restoreKeptDownloads(instance.mcp, live, config.gameId, { report });
 
   // Said on every start until it is done, because the cost of not knowing is
   // paid much later: collections are the one thing an API key cannot buy, and
@@ -554,7 +573,7 @@ export async function captureLogin(
   await requireOAuth(mcp);
 
   report("stopping Vortex so its state is flushed to disk");
-  await stopStaleInstance(config);
+  await stopStaleInstance(config, report);
 
   report("capturing the verified profile; refreshed OAuth credentials are cached separately");
   const login = loginDir(config);

@@ -58,6 +58,9 @@ export const BOOLEAN_FLAGS = new Set([
   "allow-logout",
   "stale-ok",
   "keep-user-folders",
+  // Also takes a folder as --keep-downloads=<dir> (PATH_FLAGS resolves it).
+  "keep-downloads",
+  "downloads",
   "add-upstream",
   "exclude",
 ]);
@@ -88,6 +91,7 @@ export const PATH_FLAGS = new Set([
   "to",
   "file",
   "clone",
+  "keep-downloads",
 ]);
 
 /** The positional arguments that are files the caller named, by command. */

@@ -37,6 +37,7 @@ describe("content.json", () => {
       releases: [],
       pendingRestores: [],
       collections: [],
+      downloadFolders: [],
     });
     const copy = {
       gameId: "fallout4",

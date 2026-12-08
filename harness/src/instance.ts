@@ -37,6 +37,7 @@ import { resolveDevElectron } from "./electronRuntime";
 import { installSandboxExtension } from "./sandbox";
 import { readNxmHandler } from "./nxmHandler";
 import { loginFileFor } from "./login";
+import { saveKeptDownloadIndexes } from "./keptDownloads";
 import { DEFAULT_CACHE_DIR, normalizedPath } from "./paths";
 import { processAlive } from "./processes";
 import {
@@ -304,8 +305,11 @@ export function removeInstanceDir(dir: string, attempts = 5): void {
  * that is running but unreachable, and without it the next run fails on an EPERM
  * that says nothing about the real cause. The PID is only waited on, never signalled.
  */
-export async function stopStaleInstance(config: HarnessConfig): Promise<boolean> {
-  return stopStaleInside(config, "starting Vortex");
+export async function stopStaleInstance(
+  config: HarnessConfig,
+  write?: (message: string) => void,
+): Promise<boolean> {
+  return stopStaleInside(config, "starting Vortex", write);
 }
 
 /**
@@ -320,7 +324,7 @@ export async function stopRunningInstance(
   write: (message: string) => void = (message) => process.stdout.write(`${message}\n`),
 ): Promise<boolean> {
   const record = runningVortex();
-  if (record === undefined) return stopStaleInside(config, "stopping Vortex");
+  if (record === undefined) return stopStaleInside(config, "stopping Vortex", write);
   write(
     `Stopping the harness Vortex ${describeRecordedBuild(record)} (pid ${String(record.pid)}).`,
   );
@@ -331,10 +335,15 @@ export async function stopRunningInstance(
   return stopStaleInside(
     { ...config, cacheDir: record.cacheDir, mcpPort: record.mcpPort },
     "stopping Vortex",
+    write,
   );
 }
 
-async function stopStaleInside(config: HarnessConfig, action: string): Promise<boolean> {
+async function stopStaleInside(
+  config: HarnessConfig,
+  action: string,
+  write: (message: string) => void = () => undefined,
+): Promise<boolean> {
   removeLegacyInstanceFiles(config, action);
   // Clears a stale record (dead pid, or a pid now owned by something that is not Vortex).
   const running = runningVortex();
@@ -362,6 +371,18 @@ async function stopStaleInside(config: HarnessConfig, action: string): Promise<b
       throw new Error(
         `Port ${config.mcpPort} belongs to a different Vortex profile. Choose another --port and --cdp-port.`,
       );
+    }
+    // The last moment Vortex can say what it knows of the kept archives (keptDownloads.ts). A
+    // failure here costs only re-downloads later, so it never blocks the stop.
+    const live = path.join(config.cacheDir, "live");
+    if (status.userDataDir !== null && inside(live)) {
+      try {
+        for (const line of await saveKeptDownloadIndexes(mcp, live)) write(line);
+      } catch (error) {
+        write(
+          `kept downloads: could not save their index (${error instanceof Error ? error.message : String(error)}); a fresh profile may download them again`,
+        );
+      }
     }
     await mcp.call("vortex_quit");
     stopped = true;

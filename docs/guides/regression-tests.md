@@ -67,6 +67,11 @@ For release-fetch changes, `pnpm exec vitest run harness/src/releaseFetch.test.t
 registration and refusal paths without a Vortex install or network. It covers prereleases whose
 Windows version resource omits the beta label, while keeping the requested release identity.
 
+For changes to `--keep-downloads`, `pnpm exec vitest run harness/src/keptDownloads.test.ts`
+checks the download-folder junction, the saved index and its restore after a fresh start, and
+what `clean` does with kept downloads, with temporary folders and a fake Vortex. A Vortex test of
+downloading itself runs without `--keep-downloads`, so its profile starts with no downloads.
+
 For changes to restarts and user-folder restores, `pnpm exec vitest run
 harness/src/userFolders.test.ts harness/src/bootstrap.test.ts harness/src/sandbox.test.ts` checks
 them with temporary folders: a restore that leaves files after a clean stop, a restart with

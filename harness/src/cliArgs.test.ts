@@ -137,8 +137,18 @@ describe("parseArgs", () => {
 
 describe("path rules", () => {
   it.each([...PATH_FLAGS])("resolves --%s against the caller's directory", (flag) => {
-    expect(parse(["doctor", `--${flag}`, "rel/x"]).flags[flag]).toBe(at("rel/x"));
+    // A flag that is also boolean takes its folder only after `=`.
+    if (!BOOLEAN_FLAGS.has(flag))
+      expect(parse(["doctor", `--${flag}`, "rel/x"]).flags[flag]).toBe(at("rel/x"));
     expect(parse(["doctor", `--${flag}=rel/y`]).flags[flag]).toBe(at("rel/y"));
+  });
+
+  it("takes --keep-downloads bare or with a folder", () => {
+    expect(parse(["up", "--keep-downloads", "--fresh"]).flags).toMatchObject({
+      "keep-downloads": true,
+      fresh: true,
+    });
+    expect(parse(["up", "--keep-downloads=dl"]).flags["keep-downloads"]).toBe(at("dl"));
   });
 
   it("lists exactly the designed path flags", () => {
@@ -163,6 +173,7 @@ describe("path rules", () => {
         "to",
         "file",
         "clone",
+        "keep-downloads",
       ].sort(),
     );
   });

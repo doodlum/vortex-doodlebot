@@ -101,7 +101,16 @@ Instance lifecycle
     --keep-user-folders  Restart this cache's running Vortex without restoring the game's
                          user folders between (plugins.txt, INIs stay as the run left them);
                          the first launch's backup stays pending and down restores it
-  bootstrap             Build/reset baseline and launch (--no-game, --stale-ok supported)
+    --keep-downloads[=<dir>]
+                         Keep the game's downloaded archives across --fresh, for collection
+                         work unrelated to downloading: the profile downloads into
+                         <dir>/<gameId> (default: the game folder's downloads), and each
+                         stop saves Vortex's MD5 and Nexus info for them to
+                         <dir>/<gameId>.index.json, put back on the next start so a collection
+                         finds them. Off by default: download tests start empty. A warm
+                         profile keeps what it was started with; --fresh without the flag
+                         starts clean
+  bootstrap            Build/reset baseline and launch (--no-game, --stale-ok supported)
   down                   Quit the recorded harness Vortex (any cache), wait for clean exit,
                          then restore the game's user folders and the nxm link handler
   status                 Show endpoint and profile cache status
@@ -135,7 +144,10 @@ Game copies and released builds (registered in ~/.doodlebot/content.json)
                          workspace (no longer used); deletes only with --yes. Never
                          touches game copies, the login, pending restores or the running
                          instance
-  source                 Prepare this session's Vortex checkout (the one holding the folder
+    --downloads          Also delete the archives up --keep-downloads kept (always listed
+                         with their size, never deleted without this flag and --yes;
+                         refused while a harness Vortex runs)
+  source                Prepare this session's Vortex checkout (the one holding the folder
                          you run doodlebot in, or --dev-dir): refuse an upstream remote
                          that is not Nexus-Mods/Vortex (changing nothing), report origin,
                          install with its pinned pnpm and build it; reports the rest
@@ -225,7 +237,8 @@ Driving a running instance
     --purge              Permit purging a foreign deployment in a disposable game
   purge                  Remove files recorded in this game's deployment manifest
   e2e <collection>       Fresh start, install, verify, deploy, launch real game
-    --runs <n> --keep --purge; --no-launch for installation/deployment only
+    --runs <n> --keep --purge; --no-launch for installation/deployment only;
+    --keep-downloads[=<dir>] as for up
   log                    The running instance's Vortex log, filtered
     --level info|warn|error  Lowest level kept (default warn); Vortex's INFO, WARN
                          and ERRO codes rank as info, warn and error
