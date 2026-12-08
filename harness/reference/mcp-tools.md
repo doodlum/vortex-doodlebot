@@ -159,7 +159,7 @@ Whether each installed collection is COMPLETE, by Vortex's own definition — th
 
 ## collection_download_failures
 
-Failed download IDs for unresolved selected collection members, matched by Vortex's own reference matcher. Required ignored members and skipped optionals are excluded. No URLs or credentials are returned. A failed transfer alone does not establish a recoverable cause.
+Failed download IDs for unresolved selected collection members, matched by Vortex's own reference matcher. Required ignored members and skipped optionals are excluded. No URLs or credentials are returned. Each entry has \`cause\`, the download's recorded failure as text (e.g. "Request timed out"), when Vortex kept one. A failed transfer alone does not establish a recoverable cause.
 
 **Availability:** Registered without a token; with a configured token, supply it. [Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/src/mcpServer.ts#L371).
 

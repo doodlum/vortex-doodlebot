@@ -119,7 +119,15 @@ disabled) and Continue on "Tool not found", recording the missing tools from `li
 `collectionIncomplete.test.ts` runs `installCollection` with the real watcher against that pair
 of dialogs, with and without a failed member download. It requires the incomplete error, and a
 Close clicked only once, by the coordinator, after the completion poll read the failure from the
-open review. Removing the watcher's hold on the review makes it fail. `userFolders.test.ts` counts the INI tweak copies
+open review. Removing the watcher's hold on the review makes it fail.
+`collectionRetry.test.ts` installs a one-member collection over passes, where each resume
+starts the next. A "Request timed out" member gets exactly one resume, at least 30 seconds after
+Close, and the result's `retries` records it as recovered. A second timeout after the last pass
+fails with `Retries: the limit…` and `still failed`. `--retries 2` runs two passes. A 404,
+`--retries 0` and `--warnings-as-errors` get no resume. It also covers the transient
+classifier and `parseRetries`. Dropping the transient check, or the resume, makes it fail.
+`src/vortexControl.test.ts` covers `collection_download_failures`' `cause` and
+`describeFailCause`, which handles Error, `{ message }` and string causes. `userFolders.test.ts` counts the INI tweak copies
 (`*.ini.base`, `*.ini.baked`) among the files Vortex writes. `plugins.test.ts`
 (`driver-returns-report`) holds the driver to returning its report as text, with no Write tool,
 and try and qa to writing it to `report.md`; `verified-means-all` holds fix, qa and pr to

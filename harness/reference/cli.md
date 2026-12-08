@@ -221,7 +221,10 @@ Driving a running instance
     --optionals <who>    skip (default: the harness marks every optional ignored), install
                          (selects them all) or vortex (writes nothing: Vortex's own driver
                          decides, as for a user; the completion dialog gets No Thanks)
-  deploy                Deploy enabled mods for the active game
+    --retries <n>        Retry passes when every failed member failed to download with a
+                         network error (timeout, reset, 429, 5xx): default 1, 30 s apart;
+                         0 turns them off. None with --warnings-as-errors
+  deploy              Deploy enabled mods for the active game
     --purge              Permit purging a foreign deployment in a disposable game
   purge                  Remove files recorded in this game's deployment manifest
   e2e <collection>       Fresh start, install, verify, deploy, launch real game

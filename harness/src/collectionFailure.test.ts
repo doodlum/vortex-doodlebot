@@ -196,7 +196,9 @@ it.each(
     else {
       expect(result).toHaveProperty("error");
       if (mode.startsWith("failed") || mode === "satisfied-session-failure") {
-        expect(String("error" in result && result.error)).toMatch(/does not retry/);
+        expect(String("error" in result && result.error)).toMatch(
+          /does not retry|retries a collection only when every failed member failed to download transiently/,
+        );
         expect(reported.some((warning) => warning.source === "session")).toBe(true);
       }
     }
@@ -389,7 +391,7 @@ it.each(
             ? /driver rejected/
             : mode.startsWith("no-verifier") && !strict
               ? /no final functional\/UI completion verifier/
-              : /does not retry/,
+              : /does not retry|retries a collection only when every failed member failed to download transiently/,
         );
     }
     expect(verifyCompletion).toHaveBeenCalledTimes(
