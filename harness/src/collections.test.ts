@@ -4,6 +4,7 @@ import { modsStillInstalling } from "./deployment";
 import type { VortexMcpClient } from "./mcpClient";
 import {
   findCollectionMod,
+  isCollectionModFor,
   parseCollectionRef,
   resolveCollection,
   throwOnCollectionErrors,
@@ -169,6 +170,62 @@ describe("collection identity", () => {
     expect(
       (await findCollectionMod(mcp, { gameId: "fallout4", slug: "wanted", revision: 2 }))?.id,
     ).toBe("correct");
+  });
+  it("finds a collection installed from a kept archive by its archive name", async () => {
+    // Vortex leaves out collectionSlug and revisionNumber when the archive was already in the
+    // downloads folder; these are the names Nexus gave two such archives
+    const mcp = {
+      call: vi.fn(async () => ({
+        "collection_o19d9r_43_2026-11-02T18-54-31Z": {
+          id: "collection_o19d9r_43_2026-11-02T18-54-31Z",
+          type: "collection",
+          attributes: { fileName: "collection_o19d9r_43_2026-11-02T18-54-31Z.7z" },
+        },
+        "A-Storywealth---Nature-690175-9-1778069302": {
+          id: "A-Storywealth---Nature-690175-9-1778069302",
+          type: "collection",
+          attributes: { fileName: "A-Storywealth---Nature-690175-9-1778069302.7z" },
+        },
+      })),
+    } as unknown as VortexMcpClient;
+    expect(
+      (await findCollectionMod(mcp, { gameId: "fallout4", slug: "o19d9r", revision: 43 }))?.id,
+    ).toBe("collection_o19d9r_43_2026-11-02T18-54-31Z");
+    expect(
+      (await findCollectionMod(mcp, { gameId: "fallout4", slug: "elf8ao", revision: 9 }, 690175))
+        ?.id,
+    ).toBe("A-Storywealth---Nature-690175-9-1778069302");
+  });
+  it.each([
+    ["another revision's archive", { slug: "o19d9r", revision: 42 }, undefined],
+    ["another collection's archive", { slug: "o19d9", revision: 43 }, undefined],
+    ["an older name without the revision id", { slug: "elf8ao", revision: 9 }, undefined],
+    ["an older name with another revision id", { slug: "elf8ao", revision: 9 }, 690176],
+    ["the latest revision", { slug: "o19d9r" }, undefined],
+  ])("does not match %s by name", (_label, ref, revisionId) => {
+    for (const id of [
+      "collection_o19d9r_43_2026-11-02T18-54-31Z",
+      "A-Storywealth---Nature-690175-9-1778069302",
+    ])
+      expect(
+        isCollectionModFor(
+          { id, type: "collection", attributes: {} },
+          { gameId: "fallout4", ...ref },
+          revisionId,
+        ),
+      ).toBe(false);
+  });
+  it("judges a manifest that has identity attributes only by them", () => {
+    expect(
+      isCollectionModFor(
+        {
+          id: "collection_o19d9r_43_2026-11-02T18-54-31Z",
+          type: "collection",
+          attributes: { collectionSlug: "other", revisionNumber: 43 },
+        },
+        { gameId: "fallout4", slug: "o19d9r", revision: 43 },
+      ),
+    ).toBe(false);
   });
   it("uses the requested revision's id as well as its revision number", async () => {
     const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(

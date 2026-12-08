@@ -277,8 +277,45 @@ interface CollectionMod {
   type?: string;
   /** "installing" until the installer finishes, then "installed". */
   state?: string;
-  attributes?: { collectionSlug?: string; revisionNumber?: number };
+  attributes?: { collectionSlug?: string; revisionNumber?: number; fileName?: string };
   rules?: CollectionRule[];
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Whether a mod is the installed manifest of this collection revision.
+ *
+ * A collection downloaded from Nexus carries its identity in the mod's attributes. An archive
+ * that was already in the downloads folder, such as one kept between runs, installs without
+ * them, so such a mod is recognised by the name Nexus gives a revision's archive:
+ * `collection_<slug>_<revision>_<time>`, or `<name>-<revisionId>-<revision>-<time>` for older
+ * revisions. A mod that has the attributes is only ever judged by them.
+ */
+export function isCollectionModFor(
+  mod: CollectionMod,
+  ref: CollectionRef,
+  revisionId?: number,
+): boolean {
+  if (mod.type !== "collection") return false;
+  const slug = mod.attributes?.collectionSlug;
+  if (slug !== undefined)
+    return (
+      slug === ref.slug &&
+      (ref.revision === undefined || Number(mod.attributes?.revisionNumber) === ref.revision)
+    );
+  if (ref.revision === undefined) return false;
+  const revision = String(ref.revision);
+  const patterns = [
+    new RegExp(`^collection_${escapeRegExp(ref.slug)}_${revision}_`, "i"),
+    ...(revisionId === undefined ? [] : [new RegExp(`-${String(revisionId)}-${revision}-\\d+$`)]),
+  ];
+  const names = [mod.id, mod.attributes?.fileName?.replace(/\.[^.]+$/, "")].filter(
+    (name): name is string => name !== undefined,
+  );
+  return names.some((name) => patterns.some((pattern) => pattern.test(name)));
 }
 
 /**
@@ -496,13 +533,19 @@ export async function installCollection(
     report(`Download threads: ${String(downloadThreads.threads)} (account-supported maximum)`);
 
     const exactRef = { ...ref, revision: resolved.revisionNumber };
-    const existing = await findCollectionMod(mcp, exactRef);
+    const existing = await findCollectionMod(mcp, exactRef, resolved.revisionId);
     if (existing === undefined) {
       assertAutomationHealthy();
       const url = toNxmUrl({ ...ref, revision: resolved.revisionNumber });
       report(`downloading ${url}`);
       await startCollectionDownload(mcp, ref, resolved, url);
-      await waitForCollectionMod(mcp, exactRef, Math.min(remaining(), 15 * 60 * 1000), report);
+      await waitForCollectionMod(
+        mcp,
+        exactRef,
+        resolved.revisionId,
+        Math.min(remaining(), 15 * 60 * 1000),
+        report,
+      );
     } else {
       report("collection already added");
     }
@@ -510,6 +553,7 @@ export async function installCollection(
     const collectionMod = await waitForCollectionMod(
       mcp,
       exactRef,
+      resolved.revisionId,
       Math.min(remaining(), 60_000),
       report,
     );
@@ -657,7 +701,12 @@ export async function selectOptionalMembers(
       args: [ref.gameId, collection.id, { ...rule, ignored }],
     });
   }
-  const actual = await findCollectionMod(mcp, ref);
+  // read back the manifest this selection was written to, which a kept archive leaves without
+  // the attributes findCollectionMod would know it by
+  const mods = await mcp.call<Record<string, CollectionMod> | null>("vortex_query", {
+    path: ["persistent", "mods", ref.gameId],
+  });
+  const actual = mods?.[collection.id];
   const rules = (actual?.rules ?? []).filter((rule) => rule.type === "recommends");
   if (
     JSON.stringify((actual?.rules ?? []).filter((rule) => rule.type === "requires")) !==
@@ -938,27 +987,24 @@ async function startInstallDriver(
 export async function findCollectionMod(
   mcp: VortexMcpClient,
   ref: CollectionRef,
+  revisionId?: number,
 ): Promise<CollectionMod | undefined> {
   const mods = await mcp.call<Record<string, CollectionMod> | null>("vortex_query", {
     path: ["persistent", "mods", ref.gameId],
   });
-  return Object.values(mods ?? {}).find(
-    (m) =>
-      m.type === "collection" &&
-      m.attributes?.collectionSlug === ref.slug &&
-      (ref.revision === undefined || Number(m.attributes.revisionNumber) === ref.revision),
-  );
+  return Object.values(mods ?? {}).find((m) => isCollectionModFor(m, ref, revisionId));
 }
 
 async function waitForCollectionMod(
   mcp: VortexMcpClient,
   ref: CollectionRef,
+  revisionId: number,
   timeoutMs: number,
   report: (message: string) => void,
 ): Promise<CollectionMod> {
   const started = Date.now();
   for (;;) {
-    const found = await findCollectionMod(mcp, ref);
+    const found = await findCollectionMod(mcp, ref, revisionId);
     if (found !== undefined) return found;
     if (Date.now() - started > timeoutMs) {
       throw new CollectionError(
@@ -1076,8 +1122,9 @@ async function waitForCompletion(
         if (
           refreshed?.id !== collectionModId ||
           refreshed.type !== "collection" ||
-          refreshed.attributes?.collectionSlug !== ref.slug ||
-          Number(refreshed.attributes.revisionNumber) !== ref.revision
+          // a manifest from a kept archive has no identity attributes; its id was matched before
+          (refreshed.attributes?.collectionSlug !== undefined &&
+            !isCollectionModFor(refreshed, ref))
         )
           throw new CollectionError("Collection identity changed during optional selection");
         verifyCounts({
