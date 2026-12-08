@@ -120,6 +120,13 @@ name, the instructions, and Skip or Install. `doodlebot collection` answers each
 run treats optional mods (Install when it installs them, Skip otherwise) and lists it in what it
 answered.
 
+When required mods fail to install, Vortex ends with "Collection installation incomplete", often
+with "Tool not found" on top when the collection set up tools that are not on the machine.
+`doodlebot collection` still fails with `incomplete: X/Y required members` and keeps the
+evidence. After it records that failure it clicks Close on the review, and it clicks Continue on
+"Tool not found", printing the missing tools. `doodlebot deploy` and later commands click the
+same buttons if the dialogs are still open, so they no longer stop with `STUCK`.
+
 ## Check a change, a pull request or a release
 
 Use `/doodlebot:qa` when you want a change checked by someone who did not write it. It always

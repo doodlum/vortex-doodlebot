@@ -6,6 +6,9 @@ export interface CollectionInstallObservation {
   dialogs?: (DialogCollection & { step?: string | null; text?: string })[];
 }
 
+/** The failure for an owned review titled "Collection installation incomplete". */
+export const INCOMPLETE_REVIEW_FAILURE = "Vortex reports Collection installation incomplete";
+
 /** Read-only: native review failures end an attempt; historical warnings do not. */
 export function collectionTerminalFailure(
   native: CollectionInstallObservation,
@@ -31,7 +34,7 @@ export function collectionTerminalFailure(
         /^collection installation incomplete/i.test(dialog.text ?? ""),
     )
   )
-    return "Vortex reports Collection installation incomplete";
+    return INCOMPLETE_REVIEW_FAILURE;
 
   const terminal = new Set(["installed", "failed", "ignored"]);
   if (

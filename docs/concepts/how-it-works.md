@@ -46,6 +46,11 @@ Read the [Overview](../index.md) for what doodlebot does.
 
 The extension works with a stock, released Vortex. Nothing in doodlebot needs a patched Vortex.
 
+While a long command runs (`install`, `collection`, `deploy`, `purge`), a watcher answers the
+Vortex dialogs it has a written policy for. Each policy names its button and the reason, and
+the command prints every dialog it answered. A dialog with no policy is left open and printed as
+`STUCK`. The policies are in `harness/src/uiDriver.ts` (`DEFAULT_DIALOG_POLICIES`).
+
 ## Versions and updates
 
 The plugins and the workspace each have a version. Every command except `/doodlebot:setup` first

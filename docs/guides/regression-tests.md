@@ -72,6 +72,12 @@ harness/src/userFolders.test.ts harness/src/bootstrap.test.ts harness/src/sandbo
 them with temporary folders: a restore that leaves files after a clean stop, a restart with
 `--keep-user-folders`, and a fresh start on a game copy an earlier run deployed to.
 
+For changes to how a failed collection's dialogs are answered, `pnpm exec vitest run
+harness/src/collectionIncomplete.test.ts harness/src/uiDriver.test.ts` checks them without a
+Vortex. `collection` must report the incomplete install before it closes the review, and must
+click Continue on "Tool not found" even after a member failed. `deploy` must click Close and
+Continue, and must not click a Close that is still disabled.
+
 ## What's next
 
 - [Open a pull request](pull-requests.md) for the Vortex change, with its own Vortex test.

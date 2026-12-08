@@ -113,7 +113,13 @@ refresh (`--optionals skip` and `install`), and with `--optionals vortex` dispat
 default-skip bug stays visible. `uiDriver.test.ts` answers an optional member's instructions
 prompt (text cut at 400 characters, buttons Skip and Install) with Install or Skip to match the
 optional choice, leaves one with any other button and the prompt outside a collection install
-alone, and reads its buttons once per dialog. `userFolders.test.ts` counts the INI tweak copies
+alone, and reads its buttons once per dialog. It also has `deploy`'s watcher click Close on a
+"Collection installation incomplete" review (never View failed mods, and not while Close is
+disabled) and Continue on "Tool not found", recording the missing tools from `list_dialogs`.
+`collectionIncomplete.test.ts` runs `installCollection` with the real watcher against that pair
+of dialogs, with and without a failed member download. It requires the incomplete error, and a
+Close clicked only once, by the coordinator, after the completion poll read the failure from the
+open review. Removing the watcher's hold on the review makes it fail. `userFolders.test.ts` counts the INI tweak copies
 (`*.ini.base`, `*.ini.baked`) among the files Vortex writes. `plugins.test.ts`
 (`driver-returns-report`) holds the driver to returning its report as text, with no Write tool,
 and try and qa to writing it to `report.md`; `verified-means-all` holds fix, qa and pr to

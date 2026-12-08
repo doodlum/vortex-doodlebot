@@ -143,7 +143,11 @@ async function runAnswering(
     policies: dialogPolicies({ allowForeignPurge: options.allowForeignPurge }),
     signal: controller.signal,
     pollMs: 1_000,
-    onAnswer: (a) => report(`answered [${a.clicked}] ${a.dialog.slice(0, 55)}`),
+    onAnswer: (a) =>
+      report(
+        `answered [${a.clicked}] ${a.dialog.slice(0, 55)}` +
+          (a.detail === undefined ? "" : ` (${a.detail})`),
+      ),
     onUnanswerable: (d, wanted) =>
       report(`STUCK: no button matching ${wanted} in "${d.slice(0, 60)}"`),
   });

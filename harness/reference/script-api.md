@@ -1179,7 +1179,7 @@ Whether Vortex still considers this game to have undeployed changes.
 export async function needsDeployment(mcp: VortexMcpClient, gameId: string): Promise<boolean>;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/deployment.ts#L172).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/deployment.ts#L176).
 
 ## downloads
 
@@ -2908,6 +2908,11 @@ export interface DialogPolicy {
    * without `buttons`, so it never takes a dialog another policy answers.
    */
   buttons?: RegExp[];
+  /**
+   * What the answered record should keep that the dialog's text cuts off, read before the
+   * click. Best effort: a failure to read it never stops the answer.
+   */
+  detail?: (mcp: VortexMcpClient) => Promise<string | undefined>;
 }
 ```
 
@@ -2919,7 +2924,7 @@ Whether `names` are exactly the buttons `wanted` describes, each present, nothin
 export function buttonsAre(names: string[], wanted: RegExp[]): boolean;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L257).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L262).
 
 The policy list, with the purge prompt answered according to intent.
 
@@ -2935,23 +2940,48 @@ export function dialogPolicies(
 ): DialogPolicy[];
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L327).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L332).
+
+Vortex's collection review when required members failed (InstallFinishedDialog): its only
+buttons are View failed mods and Close, both ending the review the same way. Close leaves
+the UI where it was. The dialog is also how `collection` tells the install failed
+(`collectionTerminalFailure`), so `collection`'s watcher never answers it; the coordinator
+closes it only after the incomplete error is recorded (`closeIncompleteReview`). Every other
+watcher, `deploy`'s included, closes it whenever it is open.
+
+```typescript
+export const INCOMPLETE_REVIEW_POLICY: DialogPolicy;
+```
+
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L361).
+
+Vortex's notice after a collection set up dashboard tools whose executables are not on this
+machine (collections' tools.ts). Its only button is Continue, and answering hides nothing,
+so `collection` answers it even after a member failed. The tool names are recorded.
+
+```typescript
+export const TOOL_NOT_FOUND_POLICY: DialogPolicy;
+```
+
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L390).
 
 ```typescript
 export const DEFAULT_DIALOG_POLICIES: DialogPolicy[];
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L348).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L399).
 
 ```typescript
 export interface AnsweredDialog {
   dialog: string;
   clicked: string;
   because: string;
+  /** What the policy's `detail` read from the dialog before the click. */
+  detail?: string;
 }
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L407).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L460).
 
 The text of every open modal. Observation errors propagate to the caller.
 
@@ -2964,7 +2994,7 @@ install being measured.
 export async function openDialogs(mcp: VortexMcpClient): Promise<string[]>;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L421).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L476).
 
 Watch for modals and answer the known ones until stopped.
 
@@ -3001,7 +3031,7 @@ export function autoAnswerDialogs(
 ): Promise<AnsweredDialog[]>;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L441).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L496).
 
 Whether a scoped snapshot is of the dialog whose text was read from `activeDialogs`.
 
@@ -3017,13 +3047,13 @@ the dialog's text appear in it in order.
 export function snapshotIsDialog(snap: Snapshot, dialogText: string): boolean;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L559).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L617).
 
 ```typescript
 export class DialogClickError {}
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L574).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L632).
 
 ```typescript
 export interface ClickInsideDialogOptions {
@@ -3036,7 +3066,7 @@ export interface ClickInsideDialogOptions {
 }
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L576).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L634).
 
 Click a button within the dialog whose text matches, and only within it.
 
@@ -3057,7 +3087,7 @@ export async function clickInsideDialog(
 ): Promise<string | undefined>;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L596).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L654).
 
 The buttons of the dialog whose text matches, disabled ones included, or undefined when no
 such dialog is open. For deciding what a dialog offers before clicking: `clickInsideDialog`
@@ -3070,7 +3100,7 @@ export async function dialogButtons(
 ): Promise<Array<{ name: string; disabled: boolean }> | undefined>;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L660).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L718).
 
 Advance a FOMOD installer by one step, accepting whatever it has pre-selected.
 
@@ -3090,7 +3120,7 @@ Returns the label clicked, or undefined when no FOMOD dialog is open.
 export async function advanceFomod(mcp: VortexMcpClient): Promise<string | undefined>;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L718).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L776).
 
 Click through FOMOD installers until stopped.
 
@@ -3107,7 +3137,7 @@ export function autoAdvanceFomods(
 ): Promise<number>;
 ```
 
-[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L744).
+[Implementation](https://github.com/doodlum/vortex-doodlebot/blob/main/harness/src/uiDriver.ts#L802).
 
 ## vortexLog
 
