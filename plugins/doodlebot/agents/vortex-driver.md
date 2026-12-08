@@ -48,6 +48,10 @@ Rules:
 - `doodlebot collection` writes the optional-member choice itself unless run with
   `--optionals vortex`. For a scenario about optional members, skips or ignored flags, use that
   (or drive Add to Vortex, Install Now and No Thanks yourself), and say in the report which ran.
+- `doodlebot collection` retries once, after 30 seconds, when every failed member failed to
+  download with a network error. A user would not get that retry. For a scenario about failed
+  downloads or an incomplete install, run it with `--retries 0`. Report any `retry` and `still
+failed` lines it printed.
 - When the scenario installs mods or a collection, deploy and check the deployed files on disk
   (or the deployment manifest), not only mod state, and purge with the same profile
   (`doodlebot purge`) before any later `--fresh` start. Report a source build as production or

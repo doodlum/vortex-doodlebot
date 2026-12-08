@@ -98,6 +98,7 @@ import {
   watchStateChanges,
   collectionStatus,
   collectionDownloadFailures,
+  describeFailCause,
   queryStatePath,
   querySelector,
   restartVortex,
@@ -315,7 +316,13 @@ it("attributes only failed transfers for unresolved selected members through the
       "unrelated",
     ].map((tag) => [
       tag,
-      { state: "failed", modInfo: { referenceTag: tag }, urls: ["private URL"] },
+      {
+        state: "failed",
+        modInfo: { referenceTag: tag },
+        urls: ["private URL"],
+        // As Vortex records them: an Error from the downloader, nothing for an older record.
+        ...(tag === "required" ? { failCause: new Error("Request timed out") } : {}),
+      },
     ]),
   );
   (api as unknown as { store: { getState: () => unknown } }).store.getState = () => ({
@@ -338,7 +345,7 @@ it("attributes only failed transfers for unresolved selected members through the
     modState: { installed: { enabled: true, enabledTime: 0 } },
   });
   expect(collectionDownloadFailures(api, "skyrimse", "collection")).toEqual([
-    { downloadId: "required", reference: "missing" },
+    { downloadId: "required", reference: "missing", cause: "Request timed out" },
     { downloadId: "selected", reference: "selected" },
   ]);
   expect(util.findDownloadByRef).toHaveBeenCalledWith(rules[1]!.reference, {
@@ -349,6 +356,20 @@ it("attributes only failed transfers for unresolved selected members through the
     "No collection",
   );
   vi.mocked(selectors.activeProfile).mockReset();
+});
+
+it("describes a failed download's cause in every shape Vortex records it", () => {
+  const timedOut = Object.assign(new Error("Request timed out"), { code: "ETIMEDOUT" });
+  expect(describeFailCause(timedOut)).toBe("Request timed out ETIMEDOUT");
+  expect(describeFailCause({ message: "HTTP (503) - Service Unavailable", statusCode: 503 })).toBe(
+    "HTTP (503) - Service Unavailable 503",
+  );
+  expect(describeFailCause("Download was canceled by the user")).toBe(
+    "Download was canceled by the user",
+  );
+  expect(describeFailCause({})).toBeUndefined();
+  expect(describeFailCause(undefined)).toBeUndefined();
+  expect(describeFailCause("")).toBeUndefined();
 });
 
 it("checks optional members through the stock matcher, installed state and active profile", () => {

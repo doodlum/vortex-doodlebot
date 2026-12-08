@@ -108,6 +108,7 @@ it.each([
             optionalSelected: 0,
             optionalIgnored: 0,
             optionalSatisfied: 0,
+            unsatisfied: [{ reference: "required" }],
           },
         ];
       }
@@ -191,8 +192,15 @@ it.each([
     const result = await outcome;
 
     expect(result).toHaveProperty("error");
+    // Nothing here is a transient download failure, so no retry pass runs, and the error says why.
     expect(String("error" in result && result.error)).toMatch(
-      /Vortex reports Collection installation incomplete: 0\/1 required members.*does not retry/,
+      new RegExp(
+        "Vortex reports Collection installation incomplete: 0/1 required members[\\s\\S]*" +
+          "Retries: none, because not every failed member failed to download transiently: " +
+          (downloadFailed
+            ? "required \\(download failed, cause unknown\\)"
+            : "required \\(install failed, no failed download\\)"),
+      ),
     );
     // Closed once, by the coordinator, after the completion poll read the failure from it.
     expect(clicked.filter((ref) => ref === "close")).toHaveLength(1);

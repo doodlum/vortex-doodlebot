@@ -78,6 +78,11 @@ Vortex. `collection` must report the incomplete install before it closes the rev
 click Continue on "Tool not found" even after a member failed. `deploy` must click Close and
 Continue, and must not click a Close that is still disabled.
 
+For changes to collection retries, `pnpm exec vitest run harness/src/collectionRetry.test.ts`
+installs a fake collection over several passes. A transient download failure must get one
+resume, after the delay. A failure on the last pass must still be reported. A 404,
+`--retries 0` and `--warnings-as-errors` must get none.
+
 ## What's next
 
 - [Open a pull request](pull-requests.md) for the Vortex change, with its own Vortex test.

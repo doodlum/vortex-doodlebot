@@ -209,6 +209,50 @@ export interface InstallCollectionOptions {
   verifyProgress?: () => void;
   /** Final functional/UI boundary. Required to accept warnings; automation remains active. */
   verifyCompletion?: (collectionModId: string, remainingMs: number) => Promise<void>;
+  /**
+   * Retry passes after Vortex reports the install incomplete. Default 1. A pass runs only when
+   * every failed required member failed to download with a transient error
+   * (`isTransientDownloadFailure`); it closes the review, waits `retryDelayMs`, and resumes the
+   * collection as its Resume button does. None run with `warningsAsErrors` or without
+   * `autoAnswer`.
+   */
+  retries?: number;
+  /** Wait before each retry pass. Default 30 seconds. */
+  retryDelayMs?: number;
+}
+
+/** One retried member: what failed, and what became of it after the pass. */
+export interface CollectionRetryMember {
+  reference: string;
+  /** The download failure that made it retryable, e.g. "Request timed out". */
+  cause: string;
+  outcome: "installed" | "still failed";
+}
+
+/** One retry pass over the members that failed to download transiently. */
+export interface CollectionRetryPass {
+  pass: number;
+  members: CollectionRetryMember[];
+  outcome: "recovered" | "still failed";
+}
+
+/**
+ * Whether a failed download's cause (`collection_download_failures`' `cause`) is a network
+ * error worth one more attempt: a timeout, a dropped or refused connection, HTTP 429 or a 5xx.
+ * Anything else (404, a hash mismatch, a cancellation, an unknown cause) is not.
+ */
+export function isTransientDownloadFailure(cause: string | undefined): boolean {
+  if (cause === undefined) return false;
+  return /timed out|timeout|\b(ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\b|socket hang up|\b(429|50[0-4])\b|too many requests|bad gateway|service unavailable/i.test(
+    cause,
+  );
+}
+
+/** `--retries <n>` for `doodlebot collection`; absent means the default (1). */
+export function parseRetries(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
+  throw new CollectionError("--retries is a whole number of retry passes, 0 to turn them off.");
 }
 
 export interface InstallCollectionResult {
@@ -227,6 +271,8 @@ export interface InstallCollectionResult {
   /** Optional members whose rule ended ignored (with "vortex", the ones Vortex skipped). */
   optionalIgnored: number;
   optionalSatisfied: number;
+  /** Retry passes run, in order; empty when the first attempt finished. */
+  retries: CollectionRetryPass[];
 }
 
 /** Who chooses the optional members: the harness (skip or install all) or Vortex itself. */
@@ -557,35 +603,109 @@ export async function installCollection(
     if (expected !== resolved.modCount) {
       report(`${String(expected)} of the ${String(resolved.modCount)} listed mods are required`);
     }
-    const status = await waitForCompletion(
-      mcp,
-      exactRef,
-      collectionMod.id,
-      remaining(),
-      report,
-      previousErrors,
-      async () => {
-        assertAutomationHealthy();
-        options.verifyProgress?.();
-        if (options.autoAnswer !== false)
-          answeredDialogs.push(...(await confirmCollectionProfile(mcp)));
-      },
-      optionalMods,
-      { required: expected, optional: optionalCount },
-      observeWarning,
-      leaveOptionals,
-    ).catch(async (error: unknown) => {
-      // The failure is recorded; only now is the review it was read from closed.
-      if (
-        options.autoAnswer !== false &&
-        error instanceof CollectionError &&
-        error.message.startsWith(INCOMPLETE_REVIEW_FAILURE)
-      ) {
+    const retryLimit =
+      options.warningsAsErrors === true || options.autoAnswer === false
+        ? 0
+        : (options.retries ?? 1);
+    const retryDelayMs = options.retryDelayMs ?? 30_000;
+    const retries: CollectionRetryPass[] = [];
+    let status: CollectionCompleteness;
+    for (;;) {
+      try {
+        status = await waitForCompletion(
+          mcp,
+          exactRef,
+          collectionMod.id,
+          remaining(),
+          report,
+          previousErrors,
+          async () => {
+            assertAutomationHealthy();
+            options.verifyProgress?.();
+            if (options.autoAnswer !== false)
+              answeredDialogs.push(...(await confirmCollectionProfile(mcp)));
+          },
+          optionalMods,
+          { required: expected, optional: optionalCount },
+          observeWarning,
+          leaveOptionals,
+        );
+        break;
+      } catch (error) {
+        if (
+          options.autoAnswer === false ||
+          !(error instanceof CollectionError) ||
+          !error.message.startsWith(INCOMPLETE_REVIEW_FAILURE)
+        )
+          throw error;
+        // The failure is recorded; only now is the review it was read from closed.
         const closed = await closeIncompleteReview(mcp, report);
         if (closed !== undefined) answeredDialogs.push(closed);
+        const failed = await failedRequiredMembers(mcp, ref.gameId, collectionMod.id);
+        const previous = retries.at(-1);
+        if (previous !== undefined) settleRetryPass(previous, failed, report);
+        const refusal =
+          retries.length >= retryLimit
+            ? retryLimit === 0
+              ? options.warningsAsErrors === true
+                ? "none with --warnings-as-errors, which fails on the first warning"
+                : options.retries === 0
+                  ? "off (--retries 0)"
+                  : "none"
+              : `the limit of ${String(retryLimit)} pass(es) is used`
+            : closed === undefined
+              ? "none, because the incomplete review could not be closed"
+              : failed.length === 0
+                ? "none, because Vortex reports no unsatisfied required member to retry"
+                : failed.some((member) => !isTransientDownloadFailure(member.cause))
+                  ? "none, because not every failed member failed to download transiently: " +
+                    failed
+                      .filter((member) => !isTransientDownloadFailure(member.cause))
+                      .map(
+                        (member) =>
+                          `${member.reference} (${member.cause ?? "install failed, no failed download"})`,
+                      )
+                      .join("; ")
+                  : undefined;
+        if (refusal !== undefined)
+          throw new CollectionError(`${error.message}\n  Retries: ${refusal}.`, { cause: error });
+
+        const pass: CollectionRetryPass = {
+          pass: retries.length + 1,
+          members: failed.map((member) => ({
+            reference: member.reference,
+            cause: member.cause ?? "",
+            outcome: "still failed",
+          })),
+          outcome: "still failed",
+        };
+        retries.push(pass);
+        const causes = [...new Set(pass.members.map((member) => member.cause))].join("; ");
+        report(
+          `retry ${String(pass.pass)}/${String(retryLimit)} in ${String(Math.round(retryDelayMs / 1000))}s: ` +
+            `${String(pass.members.length)} members failed transiently (${causes}): ` +
+            pass.members.map((member) => member.reference).join(", "),
+        );
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(retryDelayMs, Math.max(0, deadline - Date.now()))),
+        );
+        remaining();
+        assertAutomationHealthy();
+        // What the collection's Resume button does: the driver fetches every member it lacks,
+        // and a failed download never counts as one it has.
+        await startInstallDriver(
+          mcp,
+          ref,
+          collectionMod.id,
+          report,
+          deadline,
+          assertAutomationHealthy,
+          false,
+        );
       }
-      throw error;
-    });
+    }
+    const recovered = retries.at(-1);
+    if (recovered !== undefined) settleRetryPass(recovered, [], report);
     if (leaveOptionals)
       report(
         `Vortex ignored ${status.optionalIgnored}/${status.optional} optional members; ${status.optionalSatisfied} installed`,
@@ -642,6 +762,7 @@ export async function installCollection(
       optionalCount,
       optionalIgnored: status.optionalIgnored,
       optionalSatisfied: status.optionalSatisfied,
+      retries,
     };
   } catch (error) {
     operationFailed = true;
@@ -693,6 +814,59 @@ export async function closeIncompleteReview(
       `after ${String(Math.round(timeoutMs / 1000))} seconds`,
   );
   return undefined;
+}
+
+/**
+ * The required members Vortex still counts unsatisfied, each with its failed download's cause.
+ * A member is retryable only when every failed download matched to it has a transient cause;
+ * one with no failed download failed at install and keeps `cause` undefined.
+ */
+async function failedRequiredMembers(
+  mcp: VortexMcpClient,
+  gameId: string,
+  collectionModId: string,
+): Promise<Array<{ reference: string; cause: string | undefined }>> {
+  const status = (await mcp.call<CollectionCompleteness[]>("collection_status", { gameId })).find(
+    (entry) => entry.collectionModId === collectionModId,
+  );
+  const failures = await mcp.call<Array<{ reference: string; cause?: string }>>(
+    "collection_download_failures",
+    { gameId, collectionModId },
+  );
+  return (status?.unsatisfied ?? []).map(({ reference }) => {
+    const causes = failures.filter((f) => f.reference === reference).map((f) => f.cause);
+    return {
+      reference,
+      cause:
+        causes.length === 0
+          ? undefined
+          : causes.some((cause) => !isTransientDownloadFailure(cause))
+            ? (causes.find((cause) => !isTransientDownloadFailure(cause)) ??
+              "download failed, cause unknown")
+            : // Earlier passes' failed records stay, so a member can carry several causes.
+              [...new Set(causes)].join("; "),
+    };
+  });
+}
+
+/** Record what a retry pass came to, member by member, and print it. */
+function settleRetryPass(
+  pass: CollectionRetryPass,
+  stillFailed: Array<{ reference: string; cause: string | undefined }>,
+  report: (message: string) => void,
+): void {
+  for (const member of pass.members) {
+    const failure = stillFailed.find((failed) => failed.reference === member.reference);
+    member.outcome = failure === undefined ? "installed" : "still failed";
+    report(
+      failure === undefined
+        ? `retried ${member.reference}: installed`
+        : `still failed: ${member.reference}: ${failure.cause ?? "install failed, no failed download"}`,
+    );
+  }
+  pass.outcome = pass.members.every((member) => member.outcome === "installed")
+    ? "recovered"
+    : "still failed";
 }
 
 /** Use the same durable rule action as Vortex's optional-member selection UI. */
@@ -1121,7 +1295,7 @@ async function waitForCompletion(
         throw new CollectionError(
           `${terminalFailure}: ${status.satisfied}/${status.required} required members; ` +
             `${status.optionalSatisfied}/${status.optional} optional members installed. ` +
-            "Doodlebot does not retry failed installs. The profile, downloads and warning evidence are preserved.",
+            "Doodlebot retries a collection only when every failed member failed to download transiently. The profile, downloads and warning evidence are preserved.",
         );
       // Left to Vortex, its own choice is the observation: never repair it.
       const selectionApplied =

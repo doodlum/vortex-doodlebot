@@ -57,7 +57,7 @@ import { localOnlyConfig, sandboxConfig } from "./sandbox";
 import { bethesdaSandboxConfig } from "./bethesdaSandbox";
 import { installLocalMod } from "./localMod";
 import { runSlowDownloads } from "./slowDownload";
-import { installCollection, parseOptionalMods } from "./collections";
+import { installCollection, parseOptionalMods, parseRetries } from "./collections";
 import { activeGameOf, deployMods, needsDeployment, purgeGame } from "./deployment";
 import { runE2e } from "./e2e";
 import { versionCommand } from "./versionCommand";
@@ -339,7 +339,10 @@ Driving a running instance
     --optionals <who>    skip (default: the harness marks every optional ignored), install
                          (selects them all) or vortex (writes nothing: Vortex's own driver
                          decides, as for a user; the completion dialog gets No Thanks)
-  deploy                Deploy enabled mods for the active game
+    --retries <n>        Retry passes when every failed member failed to download with a
+                         network error (timeout, reset, 429, 5xx): default 1, 30 s apart;
+                         0 turns them off. None with --warnings-as-errors
+  deploy              Deploy enabled mods for the active game
     --purge              Permit purging a foreign deployment in a disposable game
   purge                  Remove files recorded in this game's deployment manifest
   e2e <collection>       Fresh start, install, verify, deploy, launch real game
@@ -1043,6 +1046,7 @@ async function main(): Promise<number> {
   doodlebot collection https://next.nexusmods.com/fallout4/collections/<slug>`);
         }
         const optionalMods = parseOptionalMods(flags.optionals);
+        const retries = parseRetries(flags.retries);
         let renderer: RendererHandle | undefined;
         let result;
         let installFailed = false;
@@ -1050,6 +1054,7 @@ async function main(): Promise<number> {
         try {
           result = await installCollection(mcp, target, {
             optionalMods,
+            ...(retries === undefined ? {} : { retries }),
             warningsAsErrors: flags["warnings-as-errors"] === true,
             onWarning: (warning) =>
               log(
@@ -1097,6 +1102,13 @@ async function main(): Promise<number> {
           log("  collection page says which, and its archive is usually already");
           log("  downloaded, so a retry from there does not re-fetch it.");
         }
+        const retried = result.retries.flatMap((pass) => pass.members);
+        if (result.complete && retried.length > 0)
+          log(
+            `  Complete only after ${String(result.retries.length)} retry pass(es); ` +
+              `${String(retried.length)} member(s) failed transiently first: ` +
+              retried.map((member) => member.reference).join(", "),
+          );
         return result.complete ? 0 : 1;
       }
 

@@ -127,6 +127,15 @@ evidence. After it records that failure it clicks Close on the review, and it cl
 "Tool not found", printing the missing tools. `doodlebot deploy` and later commands click the
 same buttons if the dialogs are still open, so they no longer stop with `STUCK`.
 
+If every failed mod failed to download with a network error (a timeout, a dropped connection,
+HTTP 429 or a 5xx), `doodlebot collection` waits 30 seconds after closing the review, then
+resumes the collection the way its Resume button does, once by default. It prints which mods it
+retried and what became of each. If it completes then, its last line says the collection
+completed only after a retry. If not, it fails with the same `incomplete` error, plus a
+`Retries:` line. A 404, a broken file or an install error gets no retry. `--retries <n>` changes
+the number of passes, and `--retries 0` turns retries off, which is what a reproduction of a
+download failure wants. `--warnings-as-errors` never retries.
+
 ## Check a change, a pull request or a release
 
 Use `/doodlebot:qa` when you want a change checked by someone who did not write it. It always

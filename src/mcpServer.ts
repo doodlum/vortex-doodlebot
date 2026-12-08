@@ -372,7 +372,7 @@ function registerModInventoryTools(server: McpServer, api: IExtensionApi): void 
     "collection_download_failures",
     {
       description:
-        "Failed download IDs for unresolved selected collection members, matched by Vortex's own reference matcher. Required ignored members and skipped optionals are excluded. No URLs or credentials are returned. A failed transfer alone does not establish a recoverable cause.",
+        "Failed download IDs for unresolved selected collection members, matched by Vortex's own reference matcher. Required ignored members and skipped optionals are excluded. No URLs or credentials are returned. Each entry has `cause`, the download's recorded failure as text (e.g. \"Request timed out\"), when Vortex kept one. A failed transfer alone does not establish a recoverable cause.",
       inputSchema: z.object({ gameId: z.string(), collectionModId: z.string() }),
     },
     async ({ gameId, collectionModId }) => ({

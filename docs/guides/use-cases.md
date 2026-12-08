@@ -61,7 +61,9 @@ how confident it is; and a proposed fix. No code is changed. A different version
 what the user reported (the mod ends up installed, the dialog appears), not a state the agent
 predicted from the code; a run cut short before that point is reported as Blocked. A problem
 with a collection's optional mods is run with `doodlebot collection --optionals vortex`, so
-Vortex makes its own choice as it did for the user.
+Vortex makes its own choice as it did for the user. A problem with failed downloads or an
+incomplete collection is run with `doodlebot collection --retries 0`, so the first failure stands
+as it did for the user, without doodlebot's retry.
 
 ## U3: Fix it
 

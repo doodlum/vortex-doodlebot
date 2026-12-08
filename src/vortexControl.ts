@@ -3291,7 +3291,31 @@ export function collectionStatus(api: IExtensionApi, gameId?: string): Collectio
     });
 }
 
-/** Failed transfers belonging to unresolved, selected members, using stock reference matchers. */
+/**
+ * A failed download's recorded cause as text. Vortex stores an Error (its message is not an
+ * own enumerable property, so a JSON read of the state loses it), a `{ message }` object, or a
+ * string such as "Download was canceled by the user".
+ */
+export function describeFailCause(failCause: unknown): string | undefined {
+  if (typeof failCause === "string") return failCause || undefined;
+  if (typeof failCause !== "object" || failCause === null) return undefined;
+  const cause = failCause as {
+    message?: unknown;
+    code?: unknown;
+    statusCode?: unknown;
+    status?: unknown;
+  };
+  const parts = [cause.message, cause.code, cause.statusCode ?? cause.status]
+    .filter((part) => typeof part === "string" || typeof part === "number")
+    .map(String)
+    .filter((part) => part !== "");
+  return parts.length === 0 ? undefined : parts.join(" ");
+}
+
+/**
+ * Failed transfers belonging to unresolved, selected members, using stock reference matchers.
+ * `cause` is the download's recorded failure (`describeFailCause`), when Vortex kept one.
+ */
 export function collectionDownloadFailures(
   api: IExtensionApi,
   gameId: string,
@@ -3304,7 +3328,7 @@ export function collectionDownloadFailures(
   if (collection?.type !== "collection") throw new Error("No collection with that id in this game");
   const downloads = st.persistent.downloads.files;
   const profile = selectors.activeProfile(st);
-  const failures: { downloadId: string; reference: string }[] = [];
+  const failures: { downloadId: string; reference: string; cause?: string }[] = [];
   for (const rule of (collection.rules ?? []) as unknown as CollectionModRule[]) {
     if (
       !(rule.type === "requires" && rule.ignored !== true) &&
@@ -3319,8 +3343,14 @@ export function collectionDownloadFailures(
       // eligibility state for identity matching; the real transfer stays failed.
       if (
         util.findDownloadByRef(rule.reference, { [id]: { ...download, state: "finished" } }) === id
-      )
-        failures.push({ downloadId: id, reference: util.renderModReference(rule.reference) });
+      ) {
+        const cause = describeFailCause((download as { failCause?: unknown }).failCause);
+        failures.push({
+          downloadId: id,
+          reference: util.renderModReference(rule.reference),
+          ...(cause === undefined ? {} : { cause }),
+        });
+      }
     }
   }
   return failures;
