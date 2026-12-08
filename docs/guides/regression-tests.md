@@ -76,7 +76,9 @@ For changes to how a failed collection's dialogs are answered, `pnpm exec vitest
 harness/src/collectionIncomplete.test.ts harness/src/uiDriver.test.ts` checks them without a
 Vortex. `collection` must report the incomplete install before it closes the review, and must
 click Continue on "Tool not found" even after a member failed. `deploy` must click Close and
-Continue, and must not click a Close that is still disabled.
+Continue, and must not click a Close that is still disabled. `uiDriver.test.ts` also checks that
+"Install options" for an already installed mod is answered with Continue (Replace), and that the
+variant naming dialog is left alone.
 
 ## What's next
 

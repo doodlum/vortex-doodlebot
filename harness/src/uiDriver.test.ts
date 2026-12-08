@@ -257,6 +257,22 @@ describe("dialogPolicies", () => {
     expect(TOOL_NOT_FOUND_POLICY.match.test("Tool not foundSomething else entirely")).toBe(false);
   });
 
+  it("replaces a mod that is already installed, and leaves the variant naming dialog alone", () => {
+    // The text a real run recorded (title and body joined without a space).
+    const alreadyInstalled =
+      'Install options"Rivets And Rage - BA2" is already installed on your system.' +
+      "Would you like to:Replace the existing modThis will replace the existing mod on all " +
+      "your profiles.Install as variant of the existing mod";
+    const asDependency =
+      'Install options"Rivets And Rage - BA2" is already installed on your system and is ' +
+      "trying to be reinstalled as a dependency by another mod or collection.Would you like to:";
+    for (const policies of [DEFAULT_DIALOG_POLICIES, dialogPolicies({ optionalMods: "skip" })]) {
+      expect(answerTo(alreadyInstalled, policies)).toBe("/^continue$/i");
+      expect(answerTo(asDependency, policies)).toBe("/^continue$/i");
+    }
+    expect(answerTo("Install options - Name mod variantEnter a variant name")).toBeUndefined();
+  });
+
   it("still refuses to abandon an install in progress", () => {
     // This one is first for a reason: Vortex raises it on a stray Escape, and
     // the wrong answer throws away a half-finished install.

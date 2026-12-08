@@ -115,7 +115,9 @@ prompt (text cut at 400 characters, buttons Skip and Install) with Install or Sk
 optional choice, leaves one with any other button and the prompt outside a collection install
 alone, and reads its buttons once per dialog. It also has `deploy`'s watcher click Close on a
 "Collection installation incomplete" review (never View failed mods, and not while Close is
-disabled) and Continue on "Tool not found", recording the missing tools from `list_dialogs`.
+disabled) and Continue on "Tool not found", recording the missing tools from `list_dialogs`. It
+answers "Install options" for a mod already installed with Continue (Vortex's preselected
+Replace), and leaves the variant naming dialog that follows the other choice alone.
 `collectionIncomplete.test.ts` runs `installCollection` with the real watcher against that pair
 of dialogs, with and without a failed member download. It requires the incomplete error, and a
 Close clicked only once, by the coordinator, after the completion poll read the failure from the

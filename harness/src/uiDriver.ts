@@ -421,6 +421,17 @@ export const DEFAULT_DIALOG_POLICIES: DialogPolicy[] = [
       "would make every collection untestable on an updated game",
   },
   {
+    // InstallManager's "Install options": an archive of a mod already installed, typically a
+    // member two collections share. "Replace the existing mod" is the preselected choice (and
+    // marked recommended when a collection pulls it in), so Continue takes it. The variant
+    // choice opens a naming dialog of its own and leaves two copies the run never asked for.
+    match: /^\s*install options\s*".*" is already installed on your system/i,
+    button: /^continue$/i,
+    because:
+      "the mod is already installed, usually as a member of another collection; Continue " +
+      "takes Vortex's preselected Replace, the same mod at the version this collection wants",
+  },
+  {
     match: /game not discovered|hasn't been automatically discovered/i,
     button: /^continue$/i,
     because: "the harness already registered the game's path explicitly",
